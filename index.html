@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 가위바위보 × 아두이노 RGB</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: rgba(20, 27, 45, 0.85);
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --glow: rgba(56, 189, 248, 0.25);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top, #162038 0%, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 24px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 920px;
+      background: var(--card);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 28px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .title-area h1 {
+      font-size: 1.5rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .title-area p {
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .badges {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .badge .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #64748b;
+    }
+
+    .badge.connected {
+      color: #4ade80;
+      border-color: rgba(74, 222, 128, 0.35);
+      background: rgba(74, 222, 128, 0.1);
+    }
+
+    .badge.connected .dot {
+      background: #4ade80;
+      box-shadow: 0 0 8px #4ade80;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    @media (max-width: 760px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    /* 웹캠 영역 */
+    .cam-card {
+      background: #070a12;
+      border: 2px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      position: relative;
+      aspect-ratio: 4 / 3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
+      box-shadow: 0 0 30px var(--glow);
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      display: none;
+    }
+
+    .cam-placeholder {
+      text-align: center;
+      color: var(--muted);
+      padding: 20px;
+    }
+
+    .cam-placeholder span {
+      display: block;
+      font-size: 2.5rem;
+      margin-bottom: 10px;
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    button {
+      flex: 1;
+      padding: 13px 16px;
+      border: none;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.2s ease, background 0.2s ease;
+    }
+
+    button:active { transform: scale(0.98); }
+
+    .btn-arduino {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      color: #fff;
+    }
+
+    .btn-start {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #fff;
+    }
+
+    .btn-stop {
+      background: #ef4444;
+      color: #fff;
+    }
+
+    #statusMsg {
+      margin-top: 12px;
+      font-size: 0.86rem;
+      min-height: 20px;
+      color: var(--muted);
+    }
+
+    /* 오른쪽 대시보드 영역 */
+    .panel {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .box {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+    }
+
+    .box-label {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 12px;
+      font-weight: 700;
+    }
+
+    .result-display {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .result-main {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .result-emoji {
+      font-size: 2.8rem;
+      line-height: 1;
+    }
+
+    .result-text h2 {
+      font-size: 1.55rem;
+      font-weight: 800;
+    }
+
+    .result-text p {
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* 가상 RGB LED 램프 */
+    .led-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .led-orb {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: #1e293b;
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      transition: all 0.25s ease;
+    }
+
+    .led-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    /* 확률 막대 */
+    .bars {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .bar-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .bar-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .bar-track {
+      width: 100%;
+      height: 9px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: #38bdf8;
+      border-radius: 999px;
+      transition: width 0.1s linear;
+    }
+
+    /* 수동 LED 테스트 */
+    .test-btns {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .test-btn {
+      padding: 10px 8px;
+      font-size: 0.85rem;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .test-btn.r:hover { border-color: #ff3b5c; background: rgba(255, 59, 92, 0.18); }
+    .test-btn.p:hover { border-color: #00e676; background: rgba(0, 230, 118, 0.18); }
+    .test-btn.s:hover { border-color: #2979ff; background: rgba(41, 121, 255, 0.18); }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="title-area">
+        <h1>AI 가위바위보 × Arduino RGB</h1>
+        <p>Teachable Machine 실시간 손동작 인식 &amp; 아두이노 R4 WiFi 제어</p>
+      </div>
+      <div class="badges">
+        <div class="badge" id="arduinoBadge"><span class="dot"></span>아두이노 미연결</div>
+        <div class="badge" id="camBadge"><span class="dot"></span>웹캠 대기 중</div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- 왼쪽: 웹캠 & 제어 버튼 -->
+      <div>
+        <div class="cam-card" id="camCard">
+          <video id="webcam" autoplay playsinline muted></video>
+          <div class="cam-placeholder" id="camPlaceholder">
+            <span>📷</span>
+            <div><strong>2. 웹캠 및 AI 시작</strong>을 눌러주세요</div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button class="btn-arduino" id="connectBtn">1. 아두이노 연결</button>
+          <button class="btn-start" id="toggleBtn">2. 웹캠 및 AI 시작</button>
+        </div>
+        <div id="statusMsg">아두이노를 먼저 연결한 뒤 웹캠을 시작하세요.</div>
+      </div>
+
+      <!-- 오른쪽: 인식 결과 & LED 상태 -->
+      <div class="panel">
+        <div class="box">
+          <div class="box-label">현재 인식 결과 &amp; LED 상태</div>
+          <div class="result-display">
+            <div class="result-main">
+              <div class="result-emoji" id="resultEmoji">🤖</div>
+              <div class="result-text">
+                <h2 id="resultName">대기 중</h2>
+                <p id="resultConf">신뢰도 0.0%</p>
+              </div>
+            </div>
+            <div class="led-wrap">
+              <div class="led-orb" id="ledOrb"></div>
+              <div class="led-label" id="ledLabel">LED OFF</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="box">
+          <div class="box-label">실시간 AI 예측 확률</div>
+          <div class="bars" id="barsContainer">
+            <div style="color: var(--muted); font-size: 0.86rem;">AI 모델을 불러오면 확률 그래프가 표시됩니다.</div>
+          </div>
+        </div>
+
+        <div class="box">
+          <div class="box-label">아두이노 LED 수동 테스트 (Pin 1 / 2 / 3)</div>
+          <div class="test-btns">
+            <button class="test-btn r" onclick="manualSend('R')">✊ 바위 (R)</button>
+            <button class="test-btn p" onclick="manualSend('P')">✋ 보 (G)</button>
+            <button class="test-btn s" onclick="manualSend('S')">✌️ 가위 (B)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ★★★ 여기에 티쳐블 머신 모델 URL을 붙여넣으세요 ★★★
+    const RAW_MODEL_URL = "https://teachablemachine.withgoogle.com/models/TgtJmuiyC/";
+
+    let model = null;
+    let port = null;
+    let writer = null;
+    let stream = null;
+    let isRunning = false;
+    let animId = null;
+    let lastSent = "";
+
+    const videoEl = document.getElementById("webcam");
+    const camPlaceholder = document.getElementById("camPlaceholder");
+    const camCard = document.getElementById("camCard");
+    const statusMsg = document.getElementById("statusMsg");
+    const arduinoBadge = document.getElementById("arduinoBadge");
+    const camBadge = document.getElementById("camBadge");
+    const toggleBtn = document.getElementById("toggleBtn");
+    const resultEmoji = document.getElementById("resultEmoji");
+    const resultName = document.getElementById("resultName");
+    const resultConf = document.getElementById("resultConf");
+    const ledOrb = document.getElementById("ledOrb");
+    const ledLabel = document.getElementById("ledLabel");
+    const barsContainer = document.getElementById("barsContainer");
+
+    const THEME = {
+      R: { name: "바위", emoji: "✊", color: "#ff3b5c", pinText: "RED (Pin 1)" },
+      P: { name: "보",   emoji: "✋", color: "#00e676", pinText: "GREEN (Pin 2)" },
+      S: { name: "가위", emoji: "✌️", color: "#2979ff", pinText: "BLUE (Pin 3)" }
+    };
+
+    function setStatus(msg, isError = false) {
+      statusMsg.innerText = msg;
+      statusMsg.style.color = isError ? "#f87171" : "#94a3b8";
+    }
+
+    function updateLedVisual(signal) {
+      const info = THEME[signal];
+      if (!info) return;
+      ledOrb.style.background = info.color;
+      ledOrb.style.boxShadow = `0 0 22px ${info.color}, inset 0 0 8px #ffffff`;
+      ledOrb.style.borderColor = "#ffffff";
+      ledLabel.innerText = info.pinText;
+      ledLabel.style.color = info.color;
+      camCard.style.borderColor = info.color;
+      camCard.style.boxShadow = `0 0 36px ${info.color}55`;
+    }
+
+    async function sendToArduino(signal) {
+      if (!writer) return;
+      try {
+        await writer.write(signal);
+        lastSent = signal;
+      } catch (err) {
+        setStatus("아두이노 전송 오류: 연결을 다시 확인해 주세요.", true);
+      }
+    }
+
+    // 수동 테스트 버튼
+    window.manualSend = async function (signal) {
+      const info = THEME[signal];
+      resultEmoji.innerText = info.emoji;
+      resultName.innerText = `${info.name} (수동)`;
+      resultConf.innerText = "테스트 신호 전송";
+      updateLedVisual(signal);
+
+      if (writer) {
+        await sendToArduino(signal);
+        setStatus(`아두이노로 '${signal}' 신호를 보냈습니다.`);
+      } else {
+        setStatus("화면 LED만 테스트했습니다. (아두이노를 먼저 연결하세요)");
+      }
+    };
+
+    // 1. 아두이노 시리얼 연결
+    document.getElementById("connectBtn").addEventListener("click", async () => {
+      if (!("serial" in navigator)) {
+        setStatus("이 브라우저는 Web Serial을 지원하지 않습니다. Chrome 또는 Edge를 사용하세요.", true);
+        return;
+      }
+      try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 9600 });
+        const encoder = new TextEncoderStream();
+        encoder.readable.pipeTo(port.writable);
+        writer = encoder.writable.getWriter();
+
+        arduinoBadge.classList.add("connected");
+        arduinoBadge.innerHTML = '<span class="dot"></span>아두이노 연결됨';
+        setStatus("아두이노 R4 WiFi가 성공적으로 연결되었습니다!");
+      } catch (err) {
+        setStatus("아두이노 연결 실패: " + err.message, true);
+      }
+    });
+
+    // 2. 웹캠 & AI 시작/중지 토글
+    toggleBtn.addEventListener("click", async () => {
+      if (isRunning) {
+        stopWebcam();
+      } else {
+        await startWebcam();
+      }
+    });
+
+    async function startWebcam() {
+      if (!RAW_MODEL_URL || RAW_MODEL_URL === "YOUR_MODEL_URL_HERE") {
+        setStatus("오류: 코드 상단의 RAW_MODEL_URL에 티쳐블 머신 모델 주소를 넣어주세요.", true);
+        return;
+      }
+
+      try {
+        setStatus("웹캠과 AI 모델을 불러오는 중입니다...");
+        const modelBase = RAW_MODEL_URL.endsWith("/") ? RAW_MODEL_URL : RAW_MODEL_URL + "/";
+
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user" },
+          audio: false
+        });
+        videoEl.srcObject = stream;
+        await videoEl.play();
+
+        videoEl.style.display = "block";
+        camPlaceholder.style.display = "none";
+
+        if (!model) {
+          model = await tmImage.load(modelBase + "model.json", modelBase + "metadata.json");
+          buildProbabilityBars(model.getClassLabels());
+        }
+
+        isRunning = true;
+        toggleBtn.innerText = "웹캠 중지";
+        toggleBtn.className = "btn-stop";
+        camBadge.classList.add("connected");
+        camBadge.innerHTML = '<span class="dot"></span>웹캠 작동 중';
+        setStatus("실시간 인식 중입니다! 손동작을 카메라에 보여주세요.");
+
+        predictLoop();
+      } catch (err) {
+        setStatus("웹캠 시작 실패: " + err.message, true);
+        stopWebcam();
+      }
+    }
+
+    function stopWebcam() {
+      isRunning = false;
+      if (animId) cancelAnimationFrame(animId);
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+      }
+      videoEl.srcObject = null;
+      videoEl.style.display = "none";
+      camPlaceholder.style.display = "block";
+
+      toggleBtn.innerText = "2. 웹캠 및 AI 시작";
+      toggleBtn.className = "btn-start";
+      camBadge.classList.remove("connected");
+      camBadge.innerHTML = '<span class="dot"></span>웹캠 대기 중';
+    }
+
+    function buildProbabilityBars(labels) {
+      barsContainer.innerHTML = "";
+      labels.forEach((label, idx) => {
+        const row = document.createElement("div");
+        row.className = "bar-row";
+        row.innerHTML = `
+          <div class="bar-meta">
+            <span>${label}</span>
+            <span id="pct-${idx}">0%</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" id="bar-${idx}"></div>
+          </div>
+        `;
+        barsContainer.appendChild(row);
+      });
+    }
+
+    // 클래스 이름을 R / P / S 신호로 변환
+    function mapClassToSignal(className) {
+      const name = className.trim().toLowerCase();
+      if (name.includes("바위") || name.includes("주먹") || name.includes("rock")) return "R";
+      if (name.includes("손바닥") || name.includes("paper")) return "P";
+      if (name.includes("가위") || name.includes("scissors")) return "S";
+      return "";
+    }
+
+    async function predictLoop() {
+      if (!isRunning || !model) return;
+
+      const predictions = await model.predict(videoEl);
+      let bestProb = 0;
+      let bestClass = "";
+
+      predictions.forEach((p, idx) => {
+        const pct = (p.probability * 100).toFixed(1);
+        const pctEl = document.getElementById(`pct-${idx}`);
+        const barEl = document.getElementById(`bar-${idx}`);
+        if (pctEl) pctEl.innerText = `${pct}%`;
+        if (barEl) {
+          barEl.style.width = `${pct}%`;
+          const sig = mapClassToSignal(p.className);
+          barEl.style.background = THEME[sig] ? THEME[sig].color : "#38bdf8";
+        }
+
+        if (p.probability > bestProb) {
+          bestProb = p.probability;
+          bestClass = p.className;
+        }
+      });
+
+      const signal = mapClassToSignal(bestClass);
+      resultName.innerText = bestClass;
+      resultConf.innerText = `신뢰도 ${(bestProb * 100).toFixed(1)}%`;
+      resultEmoji.innerText = THEME[signal] ? THEME[signal].emoji : "🖐️";
+
+      // 신뢰도 85% 이상일 때 LED 색상 변경 및 아두이노 전송
+      if (bestProb >= 0.85 && signal) {
+        updateLedVisual(signal);
+        if (signal !== lastSent) {
+          await sendToArduino(signal);
+        }
+      }
+
+      animId = requestAnimationFrame(predictLoop);
+    }
+  </script>
+</body>
+</html>basic workflow to help you get started with Actions
+
+name: CI
+
+# Controls when the workflow will run
+on:
+  # Triggers the workflow on push or pull request events but only for the "main" branch
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+  # Allows you to run this workflow manually from the Actions tab
+  workflow_dispatch:
+
+# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+jobs:
+  # This workflow contains a single job called "build"
+  build:
+    # The type of runner that the job will run on
+    runs-on: ubuntu-latest
+
+    # Steps represent a sequence of tasks that will be executed as part of the job
+    steps:
+      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
+      - uses: actions/checkout@v4
+
+      # Runs a single command using the runners shell
+      - name: Run a one-line script
+        run: echo Hello, world!
+
+      # Runs a set of commands using the runners shell
+      - name: Run a multi-line script
+        run: |
+          echo Add other actions to build,
+          echo test, and deploy your project.
